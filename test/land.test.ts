@@ -1356,29 +1356,97 @@ test("core.hooksPath warns only for hooks the repository does not already handle
   expect(both).toMatchObject({ status: 0, err: "" })
 })
 
-test("land warns after pushing when a landing undoes an earlier commit on main", async () => {
-  const w = world()
+// A lander whose branch sits on old main squashes it with git reset --soft after main
+// moved, so the commit holds old main's files: it undoes the commit main moved by.
+const squashOntoMovedMain = (w: ReturnType<typeof world>) => {
   const lander = w.clone("lander")
+  const other = w.clone("other")
+  const old = w.main()
+  w.commit(lander, "mine.txt", "mine\n")
+  w.commit(lander, "mine.txt", "mine, reviewed\n")
+  const moved = w.commit(other, "story.txt", "theirs\n")
+  w.git(other, "push", "--quiet", "origin", "HEAD:main")
+  w.git(lander, "fetch", "--quiet", "origin")
+  w.git(lander, "reset", "--quiet", "--soft", "origin/main")
+  w.git(lander, "commit", "--quiet", "-m", "Mine")
+  return { lander, old, moved, head: w.git(lander, "rev-parse", "HEAD") }
+}
 
-  const added = w.commit(lander, "kept.txt", "kept\n")
-  const first = await w.land(lander)
-  expect(first).toMatchObject({ status: 0, err: "" })
+test("a branch squashed onto a moved main is refused before the gate, naming what it undoes and how to rebuild it", async () => {
+  const w = world()
+  const { lander, old, moved, head } = squashOntoMovedMain(w)
+  const gateRan = join(w.dir, "gate-ran")
+  const short = (sha: string) => sha.slice(0, 7)
 
-  // Deleting kept.txt undoes the commit that added it.
-  w.git(lander, "rm", "--quiet", "kept.txt")
-  w.git(lander, "commit", "--quiet", "-m", "Drop kept.txt")
-  const dropped = await w.land(lander)
-  expect(dropped.status).toBe(0)
-  expect(dropped.err).toContain("land: WARNING: this landing undoes earlier commits on main.")
-  expect(dropped.err).toContain(`  ${added.slice(0, 7)} Change kept.txt`)
-  expect(dropped.err).toContain("git cherry-pick")
+  const landed = await w.land(lander, `touch "${gateRan}"`)
 
-  // A subsequent landing touching another file does not re-warn about the already-undone commit.
-  w.commit(lander, "other.txt", "fresh\n")
-  const later = await w.land(lander)
-  expect(later).toMatchObject({ status: 0, err: "" })
+  expect(landed.status).toBe(1)
+  expect(landed.err).toBe(
+    `land: ${short(head)} looks built on ${short(old)} (1 file apart), not on its parent ${short(moved)} (2 files apart), so it undoes:
+  ${short(moved)} Change story.txt
+land: a git reset --soft onto a moved origin/main does this. Rebuild the landing on ${short(old)}:
+  git reset --soft ${short(old)} && git commit -C ${short(head)} && land
+land: to undo them on purpose, name each one in a commit message and run land again.
+`,
+  )
+  expect(existsSync(gateRan)).toBe(false)
+  expect(w.main()).toBe(moved)
 })
 
+test("the rebuild command a stale-base refusal prints lands the change without undoing anything", async () => {
+  const w = world()
+  const { lander, moved } = squashOntoMovedMain(w)
+  const refused = await w.land(lander)
+  expect(refused.status).toBe(1)
+  const rebuild = refused.err.split("\n").find((line) => line.startsWith("  git reset --soft "))!
+  expect(rebuild.endsWith(" && land")).toBe(true)
+  const ran = Bun.spawnSync(["sh", "-c", rebuild.trim().replace(/ && land$/, "")], {
+    cwd: lander,
+    env: w.env,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  expect(ran.exitCode).toBe(0)
+
+  const landed = await w.land(lander)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.git(lander, "log", "--format=%s", `${moved}..${w.main()}`)).toBe("Mine")
+  expect(w.git(lander, "show", `${w.main()}:story.txt`)).toBe("theirs")
+  expect(w.git(lander, "show", `${w.main()}:mine.txt`)).toBe("mine, reviewed")
+})
+
+test("a landing that undoes an older commit with git revert lands", async () => {
+  const w = world()
+  const lander = w.clone("lander")
+  // The reverted commit changes more files than the commit after it, so the landing's files
+  // are closer to main before both than to main now.
+  writeFileSync(join(lander, "kept-too.txt"), "kept too\n")
+  w.git(lander, "add", "kept-too.txt")
+  const added = w.commit(lander, "kept.txt", "kept\n")
+  w.commit(lander, "story.txt", "two\n")
+  expect((await w.land(lander)).status).toBe(0)
+  w.git(lander, "revert", "--quiet", "--no-edit", added)
+
+  const landed = await w.land(lander)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.tryGit(lander, "cat-file", "-e", `${w.main()}:kept.txt`).status).not.toBe(0)
+})
+
+test("a landing whose message names the commit it undoes by a 7-digit sha lands", async () => {
+  const w = world()
+  const lander = w.clone("lander")
+  const added = w.commit(lander, "kept.txt", "kept\n")
+  expect((await w.land(lander)).status).toBe(0)
+  w.git(lander, "rm", "--quiet", "kept.txt")
+  w.git(lander, "commit", "--quiet", "-m", `Drop kept.txt again\n\nIt undoes ${added.slice(0, 7)} on purpose.`)
+
+  const landed = await w.land(lander)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.tryGit(lander, "cat-file", "-e", `${w.main()}:kept.txt`).status).not.toBe(0)
+})
 test("land brief --base validates a multi-commit landing", async () => {
   const w = world()
   const feed = feedOf(w)

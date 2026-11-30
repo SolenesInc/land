@@ -72,8 +72,13 @@ was.
 - `land-rebase-in-progress` refuses while a rebase is in progress.
 - `land-main-moved` rebases and pushes without running the gate again when
   `main` moved while the gate ran, and names the commit the gate ran on.
-- `land-undo-warn` warns on stderr after pushing when the landing completely
-  undoes one or more of the last 30 commits on `main`, and names them.
+- `land-stale-base` refuses before the gate a landing whose files are fewer
+  away from one of the 100 first-parent commits before its base than from the
+  base itself, as a `git reset --soft` onto a moved `origin/main` builds it.
+  It names that commit, the commits between it and the base that change the
+  landing's files, and the command that rebuilds the landing on it. A commit message in the landing that names
+  each undone commit by 7 or more hex digits (as `git revert` does) lets it
+  land.
 - `land-side-by-side` lets lands from several worktrees of one clone run at
   once.
 - `land-killed` leaves nothing behind that stops the next land, when a land is
@@ -185,6 +190,18 @@ Preconditions:
   `land: main moved after the gate ran on <commit>; pushing without running it again`,
   and exits 0. The second view shows the lander's commit on top of
   `Their file`.
+- **A squash onto a moved main.** Run
+  `drive.ts r do lander 'echo mine > mine.txt && git add mine.txt && git commit -qm "Mine" && echo "mine, reviewed" > mine.txt && git commit -qam "Review fix"'`,
+  then
+  `drive.ts r do other 'git pull -q origin main && echo moved > moved.txt && git add moved.txt && git commit -qm "Moved main" && git push -q origin HEAD:main'`,
+  then
+  `drive.ts r do lander 'git fetch -q origin && git reset -q --soft origin/main && git commit -qm "Mine, squashed" && land'`.
+  It prints `land: <head> looks built on <older> (1 file apart), not on its
+parent <base> (2 files apart), so it undoes:`, then `Moved main`, then the
+  `git reset --soft <older> && git commit -C <head> && land` line, prints no
+  gate line, and exits 1. The second view still shows `Moved main` on top. Run
+  the printed command: it lands, and the second view shows `Mine, squashed` on
+  top of `Moved main`, with `moved.txt` still on `main`.
 - **Proof.** The saved output of each `land`, with its exit status, the
   second view after the first landing, the failing gate and the last landing,
   and the landing refs read from `origin.git`.
@@ -204,33 +221,36 @@ Preconditions:
 - `test/land.test.ts`: "a landing reaches main", "a second land prints nothing
   to land", "a failing gate pushes nothing, and land exits with the gate's
   status", "an untracked file that the gate depends on stops the landing", "a
-  commit by another author is refused", "a conflict stops the landing and
-  leaves the branch as it was", "a fixup commit lands folded into the commit it
-  fixes", "a fixup commit lands folded after main moved between the fixup and
-  land", "a fixup of the first of two commits lands as two commits, with the fix
-  in the first", "a commit that main already holds drops out of the landing,
-  and the rest lands", "main moving after the gate still lands, and
-  land names the commit the gate ran on", "two lands from two worktrees of one
-  clone both land", "a land that is killed mid-landing does not stop the next
-  land", "a landing with a note pushes main and its landing ref in one push,
-  then deletes the note", "a landing without a note pushes a landing ref that
-  holds landing.json alone", "land --note lands the note in the file it names",
-  "land --note with no such file pushes nothing", "a failing gate keeps the
-  note and pushes no landing ref", "land adds .land/ to the clone's exclude
-  once, for every worktree", "land refuses to re-run a failed gate on an
-  unchanged diff until the diff changes or --ack-flake and --owner are passed",
-  "land failure guard ignores signal-killed gates and user diff.external config",
-  "land rejects invalid, duplicate, or unpaired --ack-flake and --owner flags",
-  "a note that git tracks is refused, because land would delete it", "land warns
-  after pushing when a landing undoes an earlier commit on main", "resolve in
-  land.toml resolves generated-file rebase conflicts and aborts on real
-  conflicts", "land --media attaches local files to a note or synthesizes one,
-  deduplicates, and keeps files outside .land/", "land refuses unlinked
-  .land/media/ files, visual_paths without media, require_note, and failing
-  evidence_check before the gate", "land refuses when an Attn-Seed trailer has
-  fresh unlinked media, and ignores artifacts older than the seed's last
-  landing", "parseAttnSeedTrailers reads only the git trailer paragraph and
-  deduplicates".
+  commit by another author is refused", "a conflict stops the landing and leaves
+  the branch as it was", "a fixup commit lands folded into the commit it fixes",
+  "a fixup commit lands folded after main moved between the fixup and land", "a
+  fixup of the first of two commits lands as two commits, with the fix in the
+  first", "a commit that main already holds drops out of the landing, and the
+  rest lands", "main moving after the gate still lands, and land names the
+  commit the gate ran on", "two lands from two worktrees of one clone both
+  land", "a land that is killed mid-landing does not stop the next land", "a
+  landing with a note pushes main and its landing ref in one push, then deletes
+  the note", "a landing without a note pushes a landing ref that holds
+  landing.json alone", "land --note lands the note in the file it names", "land
+  --note with no such file pushes nothing", "a failing gate keeps the note and
+  pushes no landing ref", "land adds .land/ to the clone's exclude once, for
+  every worktree", "land refuses to re-run a failed gate on an unchanged diff
+  until the diff changes or --ack-flake and --owner are passed", "land failure
+  guard ignores signal-killed gates and user diff.external config", "land
+  rejects invalid, duplicate, or unpaired --ack-flake and --owner flags", "a
+  note that git tracks is refused, because land would delete it", "a branch
+  squashed onto a moved main is refused before the gate, naming what it undoes
+  and how to rebuild it", "the rebuild command a stale-base refusal prints lands
+  the change without undoing anything", "a landing that undoes a commit with git
+  revert lands", "a landing whose message names the commit it undoes by a
+  7-digit sha lands", "resolve in land.toml resolves generated-file rebase
+  conflicts and aborts on real conflicts", "land --media attaches local files to
+  a note or synthesizes one, deduplicates, and keeps files outside .land/",
+  "land refuses unlinked .land/media/ files, visual_paths without media,
+  require_note, and failing evidence_check before the gate", "land refuses when
+  an Attn-Seed trailer has fresh unlinked media, and ignores artifacts older
+  than the seed's last landing", "parseAttnSeedTrailers reads only the git
+  trailer paragraph and deduplicates".
 
 ## Gotchas
 

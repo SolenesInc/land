@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
-import { constants, tmpdir } from "node:os"
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { constants } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { Effect } from "effect"
 import { readDeclaration } from "./declaration.ts"
@@ -25,8 +25,10 @@ import { version } from "../package.json"
 
 const maxAttempts = 5
 const maxResolveSteps = 100
-// Over 400 landings on attn, checking the last 30 main commits took ~0.1s per landing.
-const undoWindow = 30
+// How far back land looks for the main commit a landing was built on. On oma's worktree
+// reflogs, a hand squash onto a moved origin/main reached 62 first-parent commits behind
+// (seed s-7y299x, F6). One log of 100 commits takes about 40 ms on attn.
+const undoWindow = 100
 
 const say = (line: string) => Effect.sync(() => console.log(`land: ${line}`))
 const warn = (line: string) => Effect.sync(() => console.error(`land: ${line}`))
@@ -255,65 +257,118 @@ const rawGit = async (root: string, args: ReadonlyArray<string>, env?: Record<st
   return { status, out: new Uint8Array(buf) }
 }
 
-const patchAppliesOn = async (root: string, patch: Uint8Array, tree: string, index: string) => {
-  const env = { GIT_INDEX_FILE: index }
-  const read = await rawGit(root, ["read-tree", tree], env)
-  if (read.status !== 0) return false
-  const apply = await rawGit(root, ["apply", "--cached", "--check"], env, patch)
-  return apply.status === 0
+// A path's entry in a tree: its mode and object, so a mode change counts as a change.
+const treeEntries = (commit: string) =>
+  Effect.gen(function* () {
+    const entries = new Map<string, string>()
+    for (const line of (yield* gitOk("ls-tree", "-r", "-z", "--full-tree", commit)).split("\0")) {
+      const tab = line.indexOf("\t")
+      if (tab < 0) continue
+      const [mode, , object] = line.slice(0, tab).split(" ")
+      entries.set(line.slice(tab + 1), `${mode} ${object}`)
+    }
+    return entries
+  })
+
+// The paths a -z --raw diff names, each with what it held before the change, or undefined
+// when the change added it.
+const rawChanges = (fields: ReadonlyArray<string>) => {
+  const changes: Array<{ path: string; before: string | undefined }> = []
+  for (let i = 0; i + 1 < fields.length; i++) {
+    const raw = fields[i]!.trim()
+    if (!raw.startsWith(":")) continue
+    const [mode, , object] = raw.slice(1).split(" ")
+    changes.push({ path: fields[++i]!, before: /^0+$/.test(object!) ? undefined : `${mode} ${object}` })
+  }
+  return changes
 }
 
-// Warn after a push when the landing completely undoes an earlier commit in the recent window.
-const warnUndoneCommits = (root: string, main: string, base: string, head: string) =>
+// The first-parent commit, among the window of commits before base, whose files are the
+// fewest away from head's, when that is fewer than head is from base. Each older commit's
+// tree differs from the next newer one's only in the files the newer commit changed, so one
+// log of the window gives every distance. It also returns the commits between that commit
+// and base that changed a file the landing changes: those are the ones the landing undoes.
+export const findStaleBase = (base: string, head: string, window: number) =>
   Effect.gen(function* () {
-    const changed = new Set((yield* gitOk("diff", "--name-only", base, head)).split("\n").filter(Boolean))
-    if (changed.size === 0) return
+    const diff = ["--no-renames", "--no-relative", "--raw", "--no-abbrev", "-z"]
+    const own = new Set(rawChanges((yield* gitOk("diff", ...diff, base, head)).split("\0")).map((c) => c.path))
+    if (own.size === 0) return undefined
+    const headTree = yield* treeEntries(head)
     const log = yield* gitOk(
       "log",
       "--first-parent",
-      "--no-merges",
-      `-${undoWindow}`,
-      "--name-only",
-      "--format=%x1e%H%x00%h%x00%s",
+      "--diff-merges=first-parent",
+      ...diff,
+      `-${window}`,
+      "--format=%x1e%H %P%x1f%s",
       base,
     )
-    const candidates: Array<{ sha: string; short: string; subject: string }> = []
+    // What each path a walked commit changed holds in the candidate. Every other path
+    // holds what it holds in base.
+    const walked = new Map<string, string | undefined>()
+    const between: Array<{ commit: string; subject: string; touchesLanding: boolean }> = []
+    let apart = own.size
+    let closest: { commit: string; apart: number; between: number } | undefined
     for (const chunk of log.split("\x1e")) {
-      if (!chunk) continue
-      const lines = chunk.split("\n")
-      const header = lines[0]?.split("\x00")
-      if (!header || header.length < 3) continue
-      const files = lines.slice(1).filter(Boolean)
-      if (files.some((f) => changed.has(f))) {
-        candidates.push({ sha: header[0]!, short: header[1]!, subject: header[2]! })
+      const fields = chunk.split("\0")
+      const [ids, subject] = fields[0]!.split("\x1f")
+      const [commit, parent] = ids!.split(" ")
+      if (!commit) continue
+      let touchesLanding = false
+      for (const { path, before } of rawChanges(fields.slice(1))) {
+        touchesLanding ||= own.has(path)
+        const differed = walked.has(path) ? walked.get(path) !== headTree.get(path) : own.has(path)
+        walked.set(path, before)
+        apart += Number(before !== headTree.get(path)) - Number(differed)
       }
+      between.push({ commit, subject: subject!, touchesLanding })
+      // The candidate is now this commit's first parent, unless this commit is the root.
+      if (!parent) break
+      if (apart < (closest?.apart ?? own.size)) closest = { commit: parent, apart, between: between.length }
     }
-    if (candidates.length === 0) return
-    const undone = yield* Effect.promise(async () => {
-      const dir = await mkdtemp(join(tmpdir(), "land-undo-"))
-      const index = join(dir, "index")
-      const matched: string[] = []
-      try {
-        for (const c of candidates) {
-          const shown = await rawGit(root, ["show", "--format=", "--binary", c.sha])
-          if (shown.status !== 0 || shown.out.byteLength === 0) continue
-          if (
-            (await patchAppliesOn(root, shown.out, head, index)) &&
-            !(await patchAppliesOn(root, shown.out, base, index))
-          ) {
-            matched.push(`  ${c.short} ${c.subject}`)
-          }
-        }
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
-      return matched
-    })
-    if (undone.length === 0) return
-    yield* warn(
-      `WARNING: this landing undoes earlier commits on ${main}. Their whole change is gone from what landed:\n${undone.join("\n")}\nland: if that was not on purpose, restore each one in a new landing with git cherry-pick.`,
+    if (closest === undefined) return undefined
+    return {
+      commit: closest.commit,
+      apart: closest.apart,
+      own: own.size,
+      undone: between.slice(0, closest.between).filter((c) => c.touchesLanding),
+    }
+  })
+
+const files = (count: number) => `${count} file${count === 1 ? "" : "s"}`
+
+// Why a landing built on an older main than its base must not land, or undefined when it
+// may. A git reset --soft onto a moved origin/main builds one: it undoes the main commits
+// between the two that changed its files. A commit message of the landing that names one of them, by 7 or more hex
+// digits, says the undo is on purpose.
+export const staleBaseRefusal = (main: string, base: string, head: string) =>
+  Effect.gen(function* () {
+    const stale = yield* findStaleBase(base, head, undoWindow)
+    if (stale === undefined) return undefined
+    const messages = yield* gitOk("log", "--format=%B", `${base}..${head}`)
+    const named = (messages.match(/\b[0-9a-f]{7,64}\b/gi) ?? []).map((sha) => sha.toLowerCase())
+    const undone: string[] = []
+    for (const { commit, subject } of stale.undone) {
+      if (!named.some((sha) => commit.startsWith(sha))) undone.push(`  ${yield* short(commit)} ${subject}`)
+    }
+    if (undone.length === 0) return undefined
+    const [built, parent, landing] = [yield* short(stale.commit), yield* short(base), yield* short(head)]
+    return `${landing} looks built on ${built} (${files(stale.apart)} apart), not on its parent ${parent} (${files(stale.own)} apart), so it undoes:
+${undone.join("\n")}
+land: a git reset --soft onto a moved origin/${main} does this. Rebuild the landing on ${built}:
+  git reset --soft ${built} && git commit -C ${landing} && land
+land: to undo them on purpose, name each one in a commit message and run land again.`
+  })
+
+const refuseStaleBase = (main: string) =>
+  Effect.gen(function* () {
+    const refusal = yield* staleBaseRefusal(
+      main,
+      yield* gitOk("rev-parse", landRef(main)),
+      yield* gitOk("rev-parse", "HEAD"),
     )
-  }).pipe(Effect.catch(() => Effect.void))
+    if (refusal !== undefined) return yield* new LandFailed({ message: refusal })
+  })
 
 const failureRetentionMs = 7 * 24 * 60 * 60 * 1000
 const signalExitCodes = new Set([129, 130, 131, 137, 143])
@@ -578,6 +633,7 @@ Commit, remove or ignore them, then run land again.`,
     yield* refuseCommitsByAnotherAuthor(main)
     yield* rebaseOntoMain(main, root, declaration.resolve)
     if ((yield* gitOk("rev-list", "--count", `${landRef(main)}..HEAD`)) === "0") return yield* say("nothing to land")
+    yield* refuseStaleBase(main)
     yield* installHooks(main, root)
 
     const checked = yield* gitOk("rev-parse", "HEAD")
@@ -719,7 +775,6 @@ If it is a verified pre-existing flake with an active owner, or fixed by a newer
           const at = media.at ?? (yield* githubRepository)
           if (at !== undefined) yield* say(`feed   ${landingAddress(declaration.feed, at, head)}`)
         }
-        yield* warnUndoneCommits(root, main, record.base, head)
         return
       }
       const fetched = yield* fetchMain(main)

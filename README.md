@@ -46,9 +46,12 @@ clones do not fetch landing refs; inspect one with
   moved `main`) and refuses to re-run the gate on the same unchanged diff until
   you change the diff or pass `--ack-flake <test> --owner <ref>`, which is
   recorded in `landing.json`.
-- **Undone-commit warning:** after pushing, compares the landing against the
-  last 30 commits on `main` touching the same files and warns if the landing
-  completely undid an earlier commit.
+- **Stale-base refusal:** before the gate, refuses a landing whose files match
+  one of the last 100 commits on `main` more closely than its parent, as a
+  `git reset --soft` onto a moved `origin/main` builds it. It names that
+  commit, the commits the landing would undo, and the command that rebuilds the
+  landing on it. A commit message that names each undone commit marks the undo
+  as deliberate.
 
 `land guide` prints the full landing procedure for agents and humans: branch,
 commit, check, review, note, land, report, and responding to post-landing

@@ -145,6 +145,10 @@ land
   names the conflicted files and the rebase to run. That rebase folds fixups
   as `land` does. Run it, resolve the conflicts, rerun the checks the
   resolution touches, and run `land` again.
+- The landing's files match an older `main` commit more closely than its
+  parent, so it undoes the commits between them. `land` names that commit and
+  the command that rebuilds your landing on it. To undo them on purpose, name
+  each one in a commit message.
 - The note or `--media` links a missing file, an unsupported file type, a
   recording over 200 MB, or a local recording when `land.toml` names no `feed`.
 - `.land/media/` holds recordings not linked in the note, commits carry an
@@ -189,12 +193,6 @@ running the gate again, and prints
 `land: main moved after the gate ran on <commit>`. Your checks still count;
 name that commit in your report.
 
-If the last lines of output print
-`land: WARNING: this landing undoes earlier commits on main`, check the listed
-commits right away. The push has already happened. If you did not mean to undo
-them, restore each one in a new landing with `git cherry-pick` and say so in
-your report.
-
 The first `land` or `land init` in a clone installs a `pre-push` hook that
 refuses a plain `git push` to `main` (and a `prepare-commit-msg` hook for attn
 trailers), unless the clone manages its own hooks via `core.hooksPath`. Use
@@ -212,8 +210,7 @@ Report where the work was asked for:
 - what you checked, on which surface, with the evidence
 - the review: which readers ran, the confirmed findings you fixed, and the
   findings you refuted
-- any acknowledged flake (`--ack-flake` and its `--owner`), and any
-  undone-commit warning you acted on
+- any acknowledged flake (`--ack-flake` and its `--owner`)
 
 ## After the push
 
