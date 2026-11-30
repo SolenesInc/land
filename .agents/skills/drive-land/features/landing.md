@@ -11,6 +11,14 @@ was.
 
 - `land-push` rebases, runs the gate, pushes, and prints one line for the gate
   and one for the push.
+- `land-fold` folds each `fixup!` commit (made with
+  `git commit --fixup=<commit>`) into the commit it fixes when it rebases, so
+  `main` gets the fixed commit alone. A `squash!` commit folds too, and keeps
+  both messages. It rebases with `--interactive --autosquash` and takes the
+  todo as written, because git before 2.44 ignores `--autosquash` without
+  `--interactive`. A commit whose change `main` already holds drops out, as
+  in a plain rebase (`--empty=drop`). The conflict and stop messages name this
+  rebase as a command to run by hand.
 - `land-ref` pushes `main` and `refs/landings/<head>` in one atomic push. The
   ref's commit holds `landing.json`: version 1, `land`'s version, the base,
   the head, the gate's command, seconds and the commit it ran on, and the
@@ -112,6 +120,13 @@ Preconditions:
   `drive.ts r do origin.git 'git for-each-ref refs/landings/ && git ls-tree --name-only "refs/landings/$(git rev-parse main)" && git show "refs/landings/$(git rev-parse main):landing.json"'`.
   One ref, named for `main`'s head; its tree lists `landing.json` alone, whose
   `head` is that commit and whose `gate.ranOn` is too.
+- **A fixup folds.** Run
+  `drive.ts r do lander 'echo folded >> story.txt && git commit -qam "Folded line" && echo "folded, fixed" >> story.txt && git commit -qa --fixup=HEAD && git log --format=%s origin/main..'`:
+  it lists `fixup! Folded line` above `Folded line`. Run
+  `drive.ts r do lander land`, then
+  `drive.ts r do origin.git 'git log --format="%h %s" main && git show main:story.txt'`.
+  `Folded line` is on top, with no `fixup!` commit, and `story.txt` ends with
+  `folded, fixed`.
 - **A note.** Run
   `drive.ts r do lander 'mkdir -p .land && echo "The story has a noted line." > .land/note.md && echo noted >> story.txt && git commit -qam "A noted line"'`,
   then `drive.ts r do lander land`. It prints `land: note   .land/note.md`
@@ -156,7 +171,7 @@ Preconditions:
   `drive.ts r do other 'echo theirs >> story.txt && git commit -qam "Their line" && git push -q origin HEAD:main'`,
   then `drive.ts r do lander land`. It prints
   `land: rebasing onto origin/main conflicts in:`, then `story.txt`, then
-  `Rebase with git rebase origin/main, then run land again.`, and exits 1. Run
+  `Rebase with GIT_SEQUENCE_EDITOR=true git rebase --interactive --autosquash --empty=drop origin/main, then run land again.`, and exits 1. Run
   `drive.ts r do lander 'git status --short --branch && git log --format=%s -1'`:
   the branch is `work`, ahead 1 and behind 1, with no file listed, and its last
   commit is still `Third line`. Then run
@@ -190,7 +205,11 @@ Preconditions:
   to land", "a failing gate pushes nothing, and land exits with the gate's
   status", "an untracked file that the gate depends on stops the landing", "a
   commit by another author is refused", "a conflict stops the landing and
-  leaves the branch as it was", "main moving after the gate still lands, and
+  leaves the branch as it was", "a fixup commit lands folded into the commit it
+  fixes", "a fixup commit lands folded after main moved between the fixup and
+  land", "a fixup of the first of two commits lands as two commits, with the fix
+  in the first", "a commit that main already holds drops out of the landing,
+  and the rest lands", "main moving after the gate still lands, and
   land names the commit the gate ran on", "two lands from two worktrees of one
   clone both land", "a land that is killed mid-landing does not stop the next
   land", "a landing with a note pushes main and its landing ref in one push,
@@ -218,6 +237,10 @@ Preconditions:
 - No test or recipe covers `land-uncommitted` or `land-rebase-in-progress`
   beyond the step above. Drive them when you change the checks at the top of
   `land` in `src/landing.ts`.
+- `land-fold` relies on `--interactive`, because git before 2.44 ignores
+  `--autosquash` without it (attn-linux and landing-runner run 2.43). Run the
+  fold tests under that git when you change the rebase, for example in an
+  `ubuntu:24.04` container.
 - `land` rewrites your branch when it rebases. After a landing, the lander's
   hashes differ from the ones before it whenever `main` had moved.
 - The last step lands a `gate.sh` that pushes from `../other`. End the run

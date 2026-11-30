@@ -14,8 +14,9 @@ import { brief, comments, review, show } from "./review.ts"
 import { normalizeBugId } from "./schema.ts"
 import { version } from "../package.json"
 
-const help = `land lands finished commits on main: it rebases onto origin/main, runs the
-gate that land.toml names, and pushes main with the landing ref, refs/landings/<head>.
+const help = `land lands finished commits on main: it rebases onto origin/main, folding
+fixup! commits into the commits they fix, runs the gate that land.toml names, and
+pushes main with the landing ref, refs/landings/<head>.
 
 Landing:
   land                 land the commits of the current branch, with the note in

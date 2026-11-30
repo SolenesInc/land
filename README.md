@@ -30,7 +30,8 @@ clones do not fetch landing refs; inspect one with
 - **Global author identity:** refuses commits whose author email differs from
   your global git identity, and prints how to fix them.
 - **Rebase and conflict handling:** rebases onto `origin/main` before the gate
-  and again before pushing. If `land.toml` names a `resolve` command (for
+  and again before pushing, folding each `fixup!` commit (from
+  `git commit --fixup`) into the commit it fixes. If `land.toml` names a `resolve` command (for
   example to regenerate generated files), `land` runs it on conflicts and
   continues the rebase when it exits `0` with no unmerged files left. On any
   other conflict, `land` aborts the rebase, names the files, and leaves your

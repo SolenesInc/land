@@ -93,9 +93,17 @@ const runResolve = (resolve: string, root: string, base: string) =>
     return child.exitCode
   })
 
+// The rebase land runs, folding fixups into the commits they fix. Before git 2.44,
+// --autosquash works only with --interactive. The todo and any squash! message are taken
+// as written, and a commit that main already holds is dropped, as a plain rebase does.
+const rebaseArgs = ["rebase", "--interactive", "--autosquash", "--empty=drop"]
+const rebaseEnv = { GIT_SEQUENCE_EDITOR: "true", GIT_EDITOR: "true" }
+// The same rebase as a command to run by hand, to see a conflict or a stop land reports.
+const rebaseCommand = (main: string) => `GIT_SEQUENCE_EDITOR=true git ${rebaseArgs.join(" ")} origin/${main}`
+
 const rebaseOntoMain = (main: string, root: string, resolve?: string) =>
   Effect.gen(function* () {
-    yield* git("rebase", "--quiet", landRef(main))
+    yield* run(["git", ...rebaseArgs, "--quiet", landRef(main)], rebaseEnv)
     const base = yield* gitOk("rev-parse", landRef(main))
     let steps = 0
     while (yield* rebasing) {
@@ -112,7 +120,7 @@ const rebaseOntoMain = (main: string, root: string, resolve?: string) =>
       yield* gitOk("rebase", "--abort")
       if (conflicted === "") {
         return yield* new LandFailed({
-          message: `rebasing onto origin/${main} stopped; run git rebase origin/${main} to see why`,
+          message: `rebasing onto origin/${main} stopped; run ${rebaseCommand(main)} to see why`,
         })
       }
       return yield* new LandFailed({
@@ -121,12 +129,12 @@ ${conflicted
   .split("\n")
   .map((file) => `  ${file}`)
   .join("\n")}
-Rebase with git rebase origin/${main}, then run land again.`,
+Rebase with ${rebaseCommand(main)}, then run land again.`,
       })
     }
     if (!(yield* succeeds("merge-base", "--is-ancestor", landRef(main), "HEAD"))) {
       return yield* new LandFailed({
-        message: `could not rebase onto origin/${main}; run git rebase origin/${main} to see why`,
+        message: `could not rebase onto origin/${main}; run ${rebaseCommand(main)} to see why`,
       })
     }
   })

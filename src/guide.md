@@ -41,6 +41,12 @@ identity, pass `git -c user.email=...` on that one command. Never run
 `git config` in a linked worktree: it writes to the config that every worktree
 of the clone shares.
 
+To change a commit already on your branch, after a review or before a rebase,
+commit the change with `git commit --fixup=<commit>`. `land` folds each fixup
+into its commit when it rebases. Do not squash by hand: `origin/main` moves
+whenever any worktree of the clone fetches or lands, so a commit made with
+`git reset --soft origin/main` undoes whatever landed since your last rebase.
+
 ## Check
 
 Run the targeted tests that cover the behavior you changed. Then check the
@@ -136,8 +142,9 @@ land
   command (for example to regenerate generated files), `land` runs it first
   and continues the rebase if it resolves and stages the conflicts. On any
   other conflict, `land` aborts the rebase, leaves your branch as it was, and
-  names the conflicted files. Rebase with `git rebase origin/main`, rerun the
-  checks the resolution touches, and run `land` again.
+  names the conflicted files and the rebase to run. That rebase folds fixups
+  as `land` does. Run it, resolve the conflicts, rerun the checks the
+  resolution touches, and run `land` again.
 - The note or `--media` links a missing file, an unsupported file type, a
   recording over 200 MB, or a local recording when `land.toml` names no `feed`.
 - `.land/media/` holds recordings not linked in the note, commits carry an

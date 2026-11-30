@@ -205,12 +205,81 @@ test("a conflict stops the landing and leaves the branch as it was", async () =>
 
   expect(landed.status).toBe(1)
   expect(landed.err).toBe(
-    "land: rebasing onto origin/main conflicts in:\n  story.txt\nRebase with git rebase origin/main, then run land again.\n",
+    "land: rebasing onto origin/main conflicts in:\n  story.txt\nRebase with GIT_SEQUENCE_EDITOR=true git rebase --interactive --autosquash --empty=drop origin/main, then run land again.\n",
   )
   expect(w.git(lander, "rev-parse", "HEAD")).toBe(head)
   expect(w.git(lander, "status", "--porcelain")).toBe("")
   expect(w.tryGit(lander, "rev-parse", "--verify", "--quiet", "REBASE_HEAD").status).not.toBe(0)
   expect(w.main()).toBe(before)
+})
+
+test("a fixup commit lands folded into the commit it fixes", async () => {
+  const w = world()
+  const lander = w.clone("lander")
+  const start = w.main()
+  const target = w.commit(lander, "story.txt", "two\n")
+  writeFileSync(join(lander, "story.txt"), "two, fixed\n")
+  w.git(lander, "commit", "--quiet", "--all", `--fixup=${target}`)
+
+  const landed = await w.land(lander)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.git(lander, "log", "--format=%s", `${start}..${w.main()}`)).toBe("Change story.txt")
+  expect(w.git(lander, "show", `${w.main()}:story.txt`)).toBe("two, fixed")
+})
+
+test("a fixup commit lands folded after main moved between the fixup and land", async () => {
+  const w = world()
+  const lander = w.clone("lander")
+  const other = w.clone("other")
+  const target = w.commit(lander, "story.txt", "two\n")
+  writeFileSync(join(lander, "story.txt"), "two, fixed\n")
+  w.git(lander, "commit", "--quiet", "--all", `--fixup=${target}`)
+  const moved = w.commit(other, "other.txt", "theirs\n")
+  w.git(other, "push", "--quiet", "origin", "HEAD:main")
+
+  const landed = await w.land(lander)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.git(lander, "log", "--format=%s", `${moved}..${w.main()}`)).toBe("Change story.txt")
+  expect(w.git(lander, "rev-parse", `${w.main()}^`)).toBe(moved)
+  expect(w.git(lander, "show", `${w.main()}:story.txt`)).toBe("two, fixed")
+  expect(w.git(lander, "show", `${w.main()}:other.txt`)).toBe("theirs")
+})
+
+test("a fixup of the first of two commits lands as two commits, with the fix in the first", async () => {
+  const w = world()
+  const lander = w.clone("lander")
+  const start = w.main()
+  const first = w.commit(lander, "story.txt", "two\n")
+  w.commit(lander, "other.txt", "second\n")
+  writeFileSync(join(lander, "story.txt"), "two, fixed\n")
+  w.git(lander, "commit", "--quiet", "--all", `--fixup=${first}`)
+
+  const landed = await w.land(lander)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.git(lander, "log", "--format=%s", `${start}..${w.main()}`)).toBe("Change other.txt\nChange story.txt")
+  expect(w.git(lander, "show", `${w.main()}^:story.txt`)).toBe("two, fixed")
+  expect(w.tryGit(lander, "cat-file", "-e", `${w.main()}^:other.txt`).status).not.toBe(0)
+})
+
+test("a commit that main already holds drops out of the landing, and the rest lands", async () => {
+  const w = world()
+  const lander = w.clone("lander")
+  const other = w.clone("other")
+  w.commit(lander, "story.txt", "two\n")
+  w.commit(lander, "mine.txt", "mine\n")
+  // Another lander lands the same change to story.txt, with more beside it.
+  writeFileSync(join(other, "theirs.txt"), "theirs\n")
+  w.git(other, "add", "theirs.txt")
+  const moved = w.commit(other, "story.txt", "two\n")
+  w.git(other, "push", "--quiet", "origin", "HEAD:main")
+
+  const landed = await w.land(lander)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.git(lander, "log", "--format=%s", `${moved}..${w.main()}`)).toBe("Change mine.txt")
 })
 
 test("main moving after the gate still lands, and land names the commit the gate ran on", async () => {
