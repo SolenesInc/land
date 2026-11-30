@@ -352,21 +352,29 @@ export const staleBaseRefusal = (main: string, base: string, head: string) =>
       if (!named.some((sha) => commit.startsWith(sha))) undone.push(`  ${yield* short(commit)} ${subject}`)
     }
     if (undone.length === 0) return undefined
+    // The rebuilt commit takes the message of the landing's last commit that is not a fixup,
+    // since nothing is left for a fixup to fold into.
+    const message = (yield* gitOk("log", "--format=%H %s", `${base}..${head}`))
+      .split("\n")
+      .find((line) => !/^\S+ (fixup|squash|amend)! /.test(line))
     const [built, parent, landing] = [yield* short(stale.commit), yield* short(base), yield* short(head)]
+    const from = message === undefined ? landing : yield* short(message.split(" ")[0]!)
     return `${landing} looks built on ${built} (${files(stale.apart)} apart), not on its parent ${parent} (${files(stale.own)} apart), so it undoes:
 ${undone.join("\n")}
 land: a git reset --soft onto a moved origin/${main} does this. Rebuild the landing on ${built}:
-  git reset --soft ${built} && git commit -C ${landing} && land
+  git reset --soft ${built} && git commit -C ${from} && land
 land: to undo them on purpose, name each one in a commit message and run land again.`
   })
 
+// The check reads the branch as built, before land rebases it: a rebase replays an undo
+// onto a newer main, whose own changes then hide how close the head is to the older main.
 const refuseStaleBase = (main: string) =>
   Effect.gen(function* () {
-    const refusal = yield* staleBaseRefusal(
-      main,
-      yield* gitOk("rev-parse", landRef(main)),
-      yield* gitOk("rev-parse", "HEAD"),
-    )
+    const head = yield* gitOk("rev-parse", "HEAD")
+    // A branch that shares no history with main has no older main to be built on.
+    const base = yield* git("merge-base", head, landRef(main))
+    if (base.status !== 0) return
+    const refusal = yield* staleBaseRefusal(main, base.out, head)
     if (refusal !== undefined) return yield* new LandFailed({ message: refusal })
   })
 
@@ -631,9 +639,9 @@ Commit, remove or ignore them, then run land again.`,
 
     yield* fetchMain(main)
     yield* refuseCommitsByAnotherAuthor(main)
+    yield* refuseStaleBase(main)
     yield* rebaseOntoMain(main, root, declaration.resolve)
     if ((yield* gitOk("rev-list", "--count", `${landRef(main)}..HEAD`)) === "0") return yield* say("nothing to land")
-    yield* refuseStaleBase(main)
     yield* installHooks(main, root)
 
     const checked = yield* gitOk("rev-parse", "HEAD")

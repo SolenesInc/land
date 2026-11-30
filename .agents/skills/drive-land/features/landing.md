@@ -72,9 +72,9 @@ was.
 - `land-rebase-in-progress` refuses while a rebase is in progress.
 - `land-main-moved` rebases and pushes without running the gate again when
   `main` moved while the gate ran, and names the commit the gate ran on.
-- `land-stale-base` refuses before the gate a landing whose files are fewer
-  away from one of the 100 first-parent commits before its base than from the
-  base itself, as a `git reset --soft` onto a moved `origin/main` builds it.
+- `land-stale-base` refuses, before it rebases, a branch whose files are fewer
+  away from one of the 100 first-parent commits before its merge-base with
+  `main` than from that merge-base, as a `git reset --soft` onto a moved `origin/main` builds it.
   It names that commit, the commits between it and the base that change the
   landing's files, and the command that rebuilds the landing on it. A commit message in the landing that names
   each undone commit by 7 or more hex digits (as `git revert` does) lets it
@@ -202,6 +202,18 @@ parent <base> (2 files apart), so it undoes:`, then `Moved main`, then the
   gate line, and exits 1. The second view still shows `Moved main` on top. Run
   the printed command: it lands, and the second view shows `Mine, squashed` on
   top of `Moved main`, with `moved.txt` still on `main`.
+- **Main moves on after the squash.** Run
+  `drive.ts r do lander 'echo again > mine.txt && git add mine.txt && git commit -qm "Again"'`,
+  then
+  `drive.ts r do other 'git pull -q origin main && echo two > moved-two.txt && git add moved-two.txt && git commit -qm "Moved again" && git push -q origin HEAD:main'`,
+  then
+  `drive.ts r do lander 'git fetch -q origin && git reset -q --soft origin/main && git commit -qm "Again, squashed"'`,
+  then
+  `drive.ts r do other 'for f in later-one later-two; do echo later > $f.txt && git add $f.txt && git commit -qm "Later $f"; done && git push -q origin HEAD:main'`,
+  then `drive.ts r do lander land`. It still refuses, naming the commit before
+  `Moved again` and `Moved again` as undone, prints no gate line, and exits 1.
+  The second view shows `Later later-two` on top. A check after the rebase
+  would miss this: the later commits' files count against the older commit.
 - **Proof.** The saved output of each `land`, with its exit status, the
   second view after the first landing, the failing gate and the last landing,
   and the landing refs read from `origin.git`.
@@ -238,12 +250,13 @@ parent <base> (2 files apart), so it undoes:`, then `Moved main`, then the
   until the diff changes or --ack-flake and --owner are passed", "land failure
   guard ignores signal-killed gates and user diff.external config", "land
   rejects invalid, duplicate, or unpaired --ack-flake and --owner flags", "a
-  note that git tracks is refused, because land would delete it", "a branch
+  note that git tracks is refused, because land would delete it", "a squash onto
+  a moved main is refused even after main moves on before land", "a branch
   squashed onto a moved main is refused before the gate, naming what it undoes
   and how to rebuild it", "the rebuild command a stale-base refusal prints lands
-  the change without undoing anything", "a landing that undoes a commit with git
-  revert lands", "a landing whose message names the commit it undoes by a
-  7-digit sha lands", "resolve in land.toml resolves generated-file rebase
+  the change without undoing anything", "a landing that undoes an older commit
+  with git revert lands", "a landing whose message names the commit it undoes by
+  a 7-digit sha lands", "resolve in land.toml resolves generated-file rebase
   conflicts and aborts on real conflicts", "land --media attaches local files to
   a note or synthesizes one, deduplicates, and keeps files outside .land/",
   "land refuses unlinked .land/media/ files, visual_paths without media,

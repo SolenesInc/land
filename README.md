@@ -46,12 +46,12 @@ clones do not fetch landing refs; inspect one with
   moved `main`) and refuses to re-run the gate on the same unchanged diff until
   you change the diff or pass `--ack-flake <test> --owner <ref>`, which is
   recorded in `landing.json`.
-- **Stale-base refusal:** before the gate, refuses a landing whose files match
-  one of the last 100 commits on `main` more closely than its parent, as a
-  `git reset --soft` onto a moved `origin/main` builds it. It names that
-  commit, the commits the landing would undo, and the command that rebuilds the
-  landing on it. A commit message that names each undone commit marks the undo
-  as deliberate.
+- **Stale-base refusal:** before it rebases, refuses a branch whose files match
+  one of the 100 commits on `main` before its merge-base more closely than the
+  merge-base itself, as a `git reset --soft` onto a moved `origin/main` builds
+  it. It names that commit, the commits the landing would undo, and the command
+  that rebuilds the landing on it. A commit message that names each undone
+  commit marks the undo as deliberate.
 
 `land guide` prints the full landing procedure for agents and humans: branch,
 commit, check, review, note, land, report, and responding to post-landing

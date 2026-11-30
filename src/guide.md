@@ -138,6 +138,11 @@ land
   listed file, then run `land` again.
 - A commit's author differs from your global git identity. Fix the commits as
   the message says.
+- Your branch's files match an older `main` commit more closely than the
+  `main` commit it branched from, so it undoes the commits between them.
+  `land` checks this before it rebases, names that commit and the command
+  that rebuilds your landing on it. To undo them on purpose, name each one in a
+  commit message.
 - The rebase onto `origin/main` conflicts. When `land.toml` names a `resolve`
   command (for example to regenerate generated files), `land` runs it first
   and continues the rebase if it resolves and stages the conflicts. On any
@@ -145,10 +150,6 @@ land
   names the conflicted files and the rebase to run. That rebase folds fixups
   as `land` does. Run it, resolve the conflicts, rerun the checks the
   resolution touches, and run `land` again.
-- The landing's files match an older `main` commit more closely than its
-  parent, so it undoes the commits between them. `land` names that commit and
-  the command that rebuilds your landing on it. To undo them on purpose, name
-  each one in a commit message.
 - The note or `--media` links a missing file, an unsupported file type, a
   recording over 200 MB, or a local recording when `land.toml` names no `feed`.
 - `.land/media/` holds recordings not linked in the note, commits carry an

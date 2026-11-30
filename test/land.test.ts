@@ -1393,9 +1393,32 @@ land: to undo them on purpose, name each one in a commit message and run land ag
   expect(w.main()).toBe(moved)
 })
 
+test("a squash onto a moved main is refused even after main moves on before land", async () => {
+  const w = world()
+  const { lander, old, head } = squashOntoMovedMain(w)
+  const other = join(w.dir, "other")
+  w.commit(other, "later-one.txt", "later\n")
+  w.commit(other, "later-two.txt", "later\n")
+  w.git(other, "push", "--quiet", "origin", "HEAD:main")
+  const before = w.main()
+  const gateRan = join(w.dir, "gate-ran")
+
+  const landed = await w.land(lander, `touch "${gateRan}"`)
+
+  expect(landed.status).toBe(1)
+  expect(landed.err).toContain(`land: ${head.slice(0, 7)} looks built on ${old.slice(0, 7)} (1 file apart)`)
+  expect(landed.err).toContain(`  git reset --soft ${old.slice(0, 7)} && git commit -C ${head.slice(0, 7)} && land`)
+  expect(existsSync(gateRan)).toBe(false)
+  expect(w.main()).toBe(before)
+  expect(w.git(lander, "rev-parse", "HEAD")).toBe(head)
+})
+
 test("the rebuild command a stale-base refusal prints lands the change without undoing anything", async () => {
   const w = world()
   const { lander, moved } = squashOntoMovedMain(w)
+  // A review fix on top of the squash, made as land's guide says.
+  writeFileSync(join(lander, "mine.txt"), "mine, reviewed twice\n")
+  w.git(lander, "commit", "--quiet", "--all", "--fixup=HEAD")
   const refused = await w.land(lander)
   expect(refused.status).toBe(1)
   const rebuild = refused.err.split("\n").find((line) => line.startsWith("  git reset --soft "))!
@@ -1413,7 +1436,7 @@ test("the rebuild command a stale-base refusal prints lands the change without u
   expect(landed).toMatchObject({ status: 0, err: "" })
   expect(w.git(lander, "log", "--format=%s", `${moved}..${w.main()}`)).toBe("Mine")
   expect(w.git(lander, "show", `${w.main()}:story.txt`)).toBe("theirs")
-  expect(w.git(lander, "show", `${w.main()}:mine.txt`)).toBe("mine, reviewed")
+  expect(w.git(lander, "show", `${w.main()}:mine.txt`)).toBe("mine, reviewed twice")
 })
 
 test("a landing that undoes an older commit with git revert lands", async () => {
