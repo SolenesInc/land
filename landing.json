@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "368ee6241266ee31a89c30639af4319278106864",
+  "head": "dbe918a4071848acdf068cba5f002727fdc5052d",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 29.712,
+    "ranOn": "dbe918a4071848acdf068cba5f002727fdc5052d"
+  },
+  "noMediaReason": "map docs only; drive evidence is in the seed",
+  "recordings": []
+}
