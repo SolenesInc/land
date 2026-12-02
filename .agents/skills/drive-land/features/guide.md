@@ -64,11 +64,13 @@ Preconditions:
 - **Version and help.** Run `drive.ts r do home 'land --version'`: it prints
   `land <version>`, the version in `package.json`. Run
   `drive.ts r do home 'land --help'`: it lists `land`, `land --note <file>`,
-  `land init`, `land guide`, `land guide review`, `land guide sheriff`,
-  `land record`, `land event`, `land bug`, `land bugs`, `land show`,
+  `land --media <file>`, `land --no-media <reason>`, `land --fixes <id>`,
+  `--ack-flake <test> --owner <ref>`, `land init`, `land guide`,
+  `land guide review`, `land guide sheriff`, `land record`, `land evidence`,
+  `land event`, `land bug`, `land bug resolve`, `land bugs`, `land show`,
   `land comments`, `land review check`, `land brief`, `land auth`,
-  `land --help`, `land --version`, `--ack-flake <test> --owner <ref>`, and the
-  keys `gate`, `main`, `resolve`, `feed` and `record`.
+  `land --help`, `land --version`, and the keys `gate`, `main`, `resolve`,
+  `feed`, `record`, `visual_paths`, `evidence_check` and `require_note`.
 - **Unknown arguments.** Run `drive.ts r do home 'land nonsense'`. It prints
   `land: unknown arguments: nonsense` and the help, and exits 2.
 - **Proof.** The saved guides, the grep, and the saved output of the three

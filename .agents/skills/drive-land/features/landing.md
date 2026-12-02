@@ -140,12 +140,6 @@ Preconditions:
   `.land` is empty and the exclude has the line once. Run
   `drive.ts r do origin.git 'git ls-tree --name-only "refs/landings/$(git rev-parse main)" && git show "refs/landings/$(git rev-parse main):note.md"'`:
   `landing.json`, `note.md`, and the sentence.
-- **Media & evidence guards.** With `feed` and `visual_paths = ["ui/**"]` in
-  `land.toml`, commit `ui/panel.ts` and run `drive.ts r feed lander land`: it
-  refuses before the gate, naming `ui/panel.ts`. Attach a local image with
-  `drive.ts r feed lander 'echo shot > ../shot.png && land --media ../shot.png'`
-  (or pass `land --no-media "refactor only"` to record `noMediaReason` in
-  `landing.json`).
 - **Nothing to land.** Run `drive.ts r do lander land` again. It prints
   `land: nothing to land` and exits 0.
 - **A failing gate.** Run
@@ -214,6 +208,24 @@ parent <base> (2 files apart), so it undoes:`, then `Moved main`, then the
   `Moved again` and `Moved again` as undone, prints no gate line, and exits 1.
   The second view shows `Later later-two` on top. A check after the rebase
   would miss this: the later commits' files count against the older commit.
+- **Media and evidence guards.** In a fresh run, `m`, make origin look like
+  GitHub and name the feed and a visual path, as [Feed](feed.md)'s Join step
+  does (`land` refuses a local recording when origin is not on GitHub).
+  Replace `m` in the path with the run's id:
+  `drive.ts m do lander 'git config remote.origin.url git@github.com:SolenesInc/demo.git && git config url./tmp/land-drive/m/world/origin.git.insteadOf git@github.com:SolenesInc/demo.git && printf "feed = \"http://127.0.0.1:%s\"\nvisual_paths = [\"ui/**\"]\n" "$(cat ../feed-port)" >> land.toml && git commit -qam "Join the feed, with visual paths"'`,
+  then `drive.ts m feed lander land`: it lands. Run
+  `drive.ts m do lander 'mkdir -p ui && echo panel > ui/panel.ts && git add ui && git commit -qm "A panel"'`,
+  then `drive.ts m feed lander land`. It prints
+  `land: this landing changes visual paths declared in land.toml, with no media attached:`,
+  then `ui/panel.ts`, prints no gate line, and exits 1. Run
+  `drive.ts m feed lander 'echo shot > ../shot.png && land --media ../shot.png'`.
+  It prints `land: note   (from --media), 1 recording`, the push and
+  `land: media  1 recording uploaded`, and the landing ref's `note.md` links
+  the feed address of `shot.png`. Run
+  `drive.ts m do lander 'echo other > ui/panel.ts && git commit -qam "Panel refactor"'`,
+  then `drive.ts m feed lander 'land --no-media "refactor only"'`. It prints
+  `land: media  none (--no-media: refactor only)` and lands, and the landing
+  ref's `landing.json` holds `"noMediaReason": "refactor only"`.
 - **Proof.** The saved output of each `land`, with its exit status, the
   second view after the first landing, the failing gate and the last landing,
   and the landing refs read from `origin.git`.
