@@ -57,7 +57,8 @@ Preconditions:
   `drive.ts r do lander 'git rm -q land.toml && printf "check:\n\tsh gate.sh\n" > Makefile && git add Makefile && git commit -qm "A Makefile with a check" && land init'`.
   It prints `land: land.toml  wrote gate = "make check", from the check target in the Makefile`,
   `land: land.toml  wrote feed = "https://land-feed.caketroll.cloud", where landings show`,
-  `land: AGENTS.md  created with the trunk declaration`, a Decide list about
+  `land: AGENTS.md  created with the trunk declaration`,
+  `land: hooks      installed pre-push and prepare-commit-msg`, a Decide list about
   the gate's speed, `Install the App on the repository, so the feed shows its landings: https://github.com/apps/attn-land/installations/new`,
   and `Then commit land.toml and AGENTS.md`. Exit 0.
 - **Read what it wrote.** Run
@@ -73,9 +74,9 @@ Preconditions:
   holds `Land with land`.
 - **An existing land.toml.** In a fresh run, run
   `drive.ts r do lander 'cp land.toml ../before.toml; echo "# Project" > CLAUDE.md && git add CLAUDE.md && git commit -qm guidance && land init && cmp land.toml ../before.toml && tail -3 CLAUDE.md'`.
-  It says `land.toml` exists, adds the declaration to `CLAUDE.md`, and `cmp`
-  finds `land.toml` unchanged. Its Decide list says to add the `feed` key and
-  install the App.
+  It says `land.toml` exists, adds the declaration to `CLAUDE.md`, says it
+  installed the hooks, and `cmp` finds `land.toml` unchanged. Its Decide list
+  says to add the `feed` key and install the App.
 - **Proof.** The saved output of each `land init`, the file contents, the
   landing, and the second view of `main`.
 

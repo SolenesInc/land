@@ -6,8 +6,10 @@ that changes the version in `package.json` publishes the next release.
 
 ## Sub-features
 
-- `install-binary` installs the released binary with the README's command, on
-  macOS arm64 and Linux x64, with no Bun on the `PATH`.
+- `install-binary` installs the released binary with the README's download
+  command, on macOS arm64 and Linux x64, with no Bun on the `PATH`.
+- `install-mise` installs the same release with `mise`, which reads the
+  platform's binary from the latest GitHub release.
 - `release-publish` publishes the binaries that CI built and tested as the
   release `v<version>`, when no release has that version yet.
 
@@ -15,11 +17,12 @@ that changes the version in `package.json` publishes the next release.
 
 ### People
 
-- Run the command under "Install" in `README.md`.
+- Run either command under "Install" in `README.md`: `mise use -g github:SolenesInc/land`,
+  or the direct download.
 
 ### Agents
 
-- The same command.
+- The same commands.
 
 ### Triggers
 
@@ -36,9 +39,15 @@ Preconditions:
 - **Install without Bun.** Run
   `drive.ts r do home 'env PATH=/usr/bin:/bin sh -c "mkdir -p ~/.local/bin && curl -fsSL https://github.com/SolenesInc/land/releases/latest/download/land-$(uname -s)-$(uname -m) -o ~/.local/bin/land && chmod +x ~/.local/bin/land && ~/.local/bin/land --version"'`.
   `~` is the world's home. It prints `land <version>`, the latest release's
-  version, and exits 0. The command is the README's, with the version check
-  added: when you change one, change the other.
-- **Proof.** The saved output, with the platform it ran on from `uname -sm`.
+  version, and exits 0. The command is the README's direct download, with the
+  version check added: when you change one, change the other.
+- **Install with mise.** With `mise` on your `PATH`, run
+  `drive.ts r do home 'mise use -g github:SolenesInc/land && mise exec -- land --version'`.
+  It prints `mise ~/.config/mise/config.toml tools: github:SolenesInc/land@<version>`
+  and `land <version>`, the latest release's version, and exits 0. `~` is the
+  world's home, so your own mise configuration and installs are untouched.
+- **Proof.** The saved output of each, with the platform it ran on from
+  `uname -sm`.
 
 ## Contexts
 

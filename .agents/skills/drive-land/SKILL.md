@@ -35,7 +35,8 @@ drive.ts r1 up
 makes `origin.git` with one commit on `main`. The clone `lander` is on the
 branch `work` at `origin/main`. Its `land.toml` names the gate `sh gate.sh`,
 and `gate.sh` prints `gate ran on $LAND_HEAD, based on $LAND_BASE`. The world
-is ready when `up` prints its four lines and the doctor ends with `ok`.
+is ready when `up` prints its five lines, the last naming the stub feed, and
+the doctor ends with `ok`.
 
 The world's `land` is a copy, because `bun run check` and another agent's
 build both rewrite `dist/land`. After you change the source, start a new run:
