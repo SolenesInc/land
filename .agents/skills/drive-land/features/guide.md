@@ -68,7 +68,7 @@ Preconditions:
   `--ack-flake <test> --owner <ref>`, `land init`, `land guide`,
   `land guide review`, `land guide sheriff`, `land record`, `land evidence`,
   `land event`, `land bug`, `land bug resolve`, `land bugs`, `land show`,
-  `land comments`, `land review check`, `land brief`, `land auth`,
+  `land comments`, `land comments resolve`, `land review check`, `land brief`, `land auth`,
   `land --help`, `land --version`, and the keys `gate`, `main`, `resolve`,
   `feed`, `record`, `visual_paths`, `evidence_check` and `require_note`.
 - **Unknown arguments.** Run `drive.ts r do home 'land nonsense'`. It prints
