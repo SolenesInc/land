@@ -1,0 +1,1 @@
+The feature map's help step now names `land comments resolve`, which `land --help` already lists, so the drive's list matches the help. A full drive of every feature in the map found no other drift and no regression.
