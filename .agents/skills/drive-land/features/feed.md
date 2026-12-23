@@ -74,8 +74,9 @@ the outbox: <why>`. It needs the `feed` key and a GitHub origin. A bad
 
 ### Agents
 
-- The same commands. `land guide`'s Note step says to record a visible change
-  and link it in the note. `land guide review` says to post each routed finding with
+- The same commands. `land guide`'s Note step says to write the note for a
+  reader who learns from it instead of the code, and which picture, clip or
+  diagram each kind of change needs. `land guide review` says to post each routed finding with
   `land event --kind finding`, and `land guide sheriff` each landed repair with
   `land event --kind repair --repairs <culprit>`, when `land.toml` has `feed`.
 

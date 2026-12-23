@@ -206,8 +206,9 @@ verification media before the gate runs:
   touches a matching path with 0 recordings attached (supports `!pattern`
   negation, e.g. `["src/ui/**", "!**/*.test.tsx"]`).
 
-Pass `land --no-media "<reason>"` when a change legitimately needs no visual
-evidence; the reason is recorded as `noMediaReason` in `landing.json`.
+Pass `land --no-media "<reason>"` when nothing a person sees or does changes, or
+when the note shows it in a diagram or code block instead. The reason is
+recorded as `noMediaReason` in `landing.json`.
 
 A repository can also declare `evidence_check = "<command>"` in `land.toml`
 (runs before the gate regardless of `feed`, receiving `LAND_BASE`, `LAND_HEAD`,

@@ -675,7 +675,7 @@ Link them in .land/note.md, pass --media ${unlinkedLand[0]}, remove unused files
             message: `${blocks.join("\n")}
 Attach one or more with:
   land --media <path>
-or link them in .land/note.md. If none apply to this landing, pass:
+or link them in .land/note.md. If none show this landing's change, pass:
   land --no-media "<reason>"`,
           })
         }
@@ -690,8 +690,9 @@ ${listPreview(matched)}
 Attach a screenshot, GIF, or recording with:
   land --media <file>
 (any local png, jpg, gif, webp, mp4, or webm works — or link it in .land/note.md, or run land record).
-If there is no visible change to show, pass:
-  land --no-media "<reason>"`,
+If nothing a person sees or does changes, or the note shows it in a diagram or code block, pass:
+  land --no-media "<reason>"
+Being covered by tests is not a reason.`,
             })
           }
         }

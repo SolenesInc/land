@@ -12,6 +12,7 @@ Before you report a change done, drive it with the `drive-land` skill
 removes or alters a way into a feature updates that feature's file in
 `.agents/skills/drive-land/features` in the same landing.
 
-A note can show the change running: `land record <name> <command>...` runs the
-command and writes a video of its output to `.land/media/<name>.mp4` (it needs
+A change to what `land` prints, refuses or does shows it running in its note:
+`land record <name> <command>...` runs the command, such as a `drive.ts` step,
+and writes a video of its output to `.land/media/<name>.mp4` (it needs
 Chrome and ffmpeg), and prints the markdown line to paste into the note.

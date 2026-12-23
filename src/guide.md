@@ -55,6 +55,11 @@ or another program uses it. The repository's guidance names those checks and
 how to reach each surface. Do not run the full suite by hand: the gate runs
 before the push, and CI runs the full check on `main` after it.
 
+Capture evidence for the note while you check, because the change is already
+running in front of you. [Show the change](#show-the-change) says what to
+capture. When the change replaces something a person sees, capture it on
+`origin/main` too, with the same screen and data, so the two compare cleanly.
+
 ## Review
 
 Review the slice before it lands. Scale the review to the risk of the slice:
@@ -87,42 +92,86 @@ and commit. Settle uncertain findings yourself, or ask.
 
 ## Note
 
-Write a brief note for the landing in `.land/note.md`. Write for a reader of
-`main` who lands cold on the feed: state in a few lines what changed for them,
-why, and any non-obvious trade-off. Add a small diagram when one clarifies the
-flow. Do not paste test logs or commit lists.
+Write the note in `.land/note.md`. People learn the system from these notes
+instead of from the code. They read each one cold on a web feed, and they know
+the product but not this diff or its plan. The feed draws Mermaid and plays
+clips inline.
 
-When the change has a visible surface (a screen, a page, or a terminal), include
-verification evidence (screenshots, GIFs, or videos) **before** you tear down
-any test instance:
+Start with what works differently now, in short sentences, not a commit summary
+("Adds...", "Fixes..."). Then explain why, how the changed part works, and
+any boundary or trade-off. Use a name from the code only after saying what it is
+in plain words. Skip noun stacks, bold-labeled inventories, file tours, test
+logs, and commit history.
+
+- Dense: "Adds silent pushes gated on `push_silent`, a persisted `sent_pushes`
+  ledger, and `Push.reconcile` on open."
+- Clear: "Dismissing an alert on desktop now removes it from your phone. The
+  server tracks active alerts and sends a silent push to clear them. Opening
+  the app catches any it missed."
+
+### Show the change
+
+Show what changed instead of only describing it. When behavior and structure
+both change, include a capture and a diagram:
+
+| What changed                                                  | Show                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------- |
+| How it looks: screen, layout, wording, color                  | a screenshot; before and after when replacing something   |
+| How it responds: focus, keys, hover, drag, scroll, a UI flow  | a GIF or video                                            |
+| What a command prints or refuses                              | a recording, or the command and key lines in a code block |
+| Which parts exist, what owns what, or what calls what         | a Mermaid `flowchart`                                     |
+| Message order or races across processes, clients, or services | a Mermaid `sequenceDiagram`                               |
+| States something moves through                                | a Mermaid `stateDiagram-v2`                               |
+| Stored data, schemas, or wire types and how they relate       | a Mermaid `erDiagram` or `classDiagram`                   |
+| Speed, memory, or size                                        | a before-and-after table saying how you measured          |
+| Only a small internal fix, rename, test, or doc edit          | prose alone                                               |
+
+- Draw enough context to show where the change fits, using the same names as
+  your prose. Draw before and after when a boundary or flow moves.
+- Walk through one real case when behavior is subtle: what goes in, what each
+  part does, and what comes out.
+- Show the product, not tests. Passing tests teach a reader nothing, so
+  "covered by tests" is no reason to skip evidence.
+- Say what to look at above each picture, clip, or diagram. The feed does not
+  show image alt text.
+- Keep clips on the action: start just before and stop once the result shows.
+  Use realistic content, not an empty screen.
+- Leave out private data: a public repository's landings are visible to
+  everyone.
+- When a capture must come later (such as from another platform), say what is
+  missing and who will add it with `land evidence`.
+
+### Attach media
+
+Media needs a `feed` in `land.toml`. Without one, use diagrams, tables and code
+blocks. Capture **before** you tear down any test instance, and capture again
+anything a review fix changes.
 
 - **Already have captures from Check?** Any local `png`, `jpg`, `jpeg`, `gif`,
-  `webp`, `mp4`, or `webm` file works — whether it sits in `.land/media/`,
-  `/tmp/`, or an `attn` seed's artifact folder. Link it in `.land/note.md` or
-  pass `land --media <file>` (repeatable). `land` hashes and uploads it without
-  deleting files outside `.land/`.
-- **Need to record a fresh clip?** Run `land record [args]` (which runs the
-  `record` command from `land.toml`, writes into `.land/media/`, and prints
-  markdown lines to paste into `.land/note.md`).
-- **Attaching evidence after the push** (for example from a post-landing check
-  report or a separate cross-platform verifier): run
-  `land evidence <sha> <file>... [-m "<summary>"] [--title "<title>"]` to
-  attach images, GIFs, or videos to an already-landed commit.
+  `webp`, `mp4`, or `webm` file works, wherever it is on disk. Link it in
+  `.land/note.md`, right below the line that explains it. `land --media <file>`
+  (repeatable) adds it at the end of the note with no explaining line.
+- **Need to record a fresh clip?** When `land.toml` sets a `record` command, run
+  `land record [args]`. It runs that command, saves new captures in
+  `.land/media/`, and prints the markdown lines to paste into `.land/note.md`.
+- **Adding media after the push** (for example from another platform or a
+  post-landing check)? Run
+  `land evidence <sha> <file>... [-m "<summary>"] [--title "<title>"]`.
 
 `land` adds `.land/` to the clone's `.git/info/exclude`, so the note and files
 in `.land/media/` are never committed and never trigger the untracked-file
-check. To keep the note elsewhere, run `land --note <file>` instead of `land`.
+check. To keep the note elsewhere, pass `--note <file>` to `land`.
 
-A note or `--media` flag may link local media only when `land.toml` names a
-`feed`. Before the gate runs, `land` rewrites each local link to its feed
-address, lists the file in `landing.json`, and uploads it after the push. Any
-recording that fails to upload waits in the outbox on your machine, and the
-next `land` in any repository sends it. A feed outage never blocks a landing.
+Before the gate runs, `land` rewrites each local media link to its feed address
+and lists the file in `landing.json`. After the push it uploads each file, then
+deletes the uploaded copies in `.land/` and leaves files elsewhere alone. A file
+that fails to upload waits in an outbox on your machine, and the next `land` in
+any repository sends it, so a feed outage never blocks a landing.
 
 `land` pushes the note beside `main` in the landing ref `refs/landings/<head>`
-and deletes the note file after the push. When `land` pushes nothing, the note
-stays for the next attempt. A note cannot change after it lands; add follow-up
-media with `land evidence <sha> <file>...`.
+and deletes the note file after the push. If `land` stops before the push, the
+note stays for the next attempt. A note cannot change after it lands; use
+`land evidence` for follow-up media.
 
 ## Land
 
@@ -156,7 +205,9 @@ land
   `Attn-Seed:` with fresh unlinked media artifacts, or the diff touches a path
   matching `visual_paths` in `land.toml` with no media attached. Attach media
   with `--media <file>` (or link it in `.land/note.md`), or pass
-  `land --no-media "<reason>"` when no visual evidence applies.
+  `land --no-media "<reason>"` when nothing a person sees or does changes, or
+  the note shows it in a diagram or code block instead. A change to focus, keys
+  or hover is one a person sees, even when no pixel of the layout moves.
 - `land.toml` sets `require_note = true` and no note (or `--media`) was given,
   or `evidence_check` exits non-zero.
 - The gate fails. `land` pushes nothing, records the failure for this diff's

@@ -39,6 +39,7 @@ for await (const chunk of child.stdout) {
   console.error(decoder.decode(chunk))
   moments.push({ at: (performance.now() - started) / 1000, text })
 }
+// The video shows how the command ended. A refusal is worth recording too, so its status is not this script's.
 const status = await child.exited
 moments.push({ at: (performance.now() - started) / 1000, text: `${text}\n[exit ${status}]\n` })
 
@@ -88,4 +89,3 @@ try {
 } finally {
   await rm(work, { recursive: true, force: true })
 }
-process.exit(status)
