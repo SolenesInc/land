@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "4d408bbe28435986dae25c082abb5fbf245b4ba7",
+  "head": "9b18b422d1db623fbb07b22211b7f9d3f92e2180",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 58.51,
+    "ranOn": "9b18b422d1db623fbb07b22211b7f9d3f92e2180"
+  },
+  "noMediaReason": "the note shows the refusal in a code block and the rest in a diagram",
+  "recordings": []
+}
