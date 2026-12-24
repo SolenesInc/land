@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "land": "0.15.0",
+  "base": "9b18b422d1db623fbb07b22211b7f9d3f92e2180",
+  "head": "7e19314c8a287bae866b6b6c2709ca173dce12b9",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 18.074,
+    "ranOn": "7e19314c8a287bae866b6b6c2709ca173dce12b9"
+  },
+  "recordings": [
+    {
+      "sha256": "6a3a11d5cccf99e0d077a75b9ad453411ec716c9b31aed305e4606b008a2142d",
+      "ext": "mp4",
+      "bytes": 79558
+    }
+  ]
+}
