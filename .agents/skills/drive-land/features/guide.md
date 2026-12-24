@@ -69,8 +69,8 @@ Preconditions:
   `land guide review`, `land guide sheriff`, `land record`, `land evidence`,
   `land event`, `land bug`, `land bug resolve`, `land bugs`, `land show`,
   `land comments`, `land comments resolve`, `land review check`, `land brief`, `land auth`,
-  `land --help`, `land --version`, and the keys `gate`, `main`, `resolve`,
-  `feed`, `record`, `visual_paths`, `evidence_check` and `require_note`.
+  `land --help`, `land --version`, and the keys `gate`, `main`, `recheck`,
+  `resolve`, `feed`, `record`, `visual_paths`, `evidence_check` and `require_note`.
 - **Unknown arguments.** Run `drive.ts r do home 'land nonsense'`. It prints
   `land: unknown arguments: nonsense` and the help, and exits 2.
 - **Proof.** The saved guides, the grep, and the saved output of the three

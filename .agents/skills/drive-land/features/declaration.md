@@ -13,6 +13,12 @@ branch other than `main` to land on.
 - `decl-resolve` runs the `resolve` command with `sh -c` at the repository
   root (with `LAND_BASE` set) when rebasing hits conflicts, continuing the
   rebase when it exits 0 and leaves no unmerged files.
+- `decl-recheck` runs the `recheck` command with `sh -c` at the repository
+  root before the push, when `main` moved after the gate passed. It gets
+  `LAND_BASE` and `LAND_HEAD` for the rebased commits, and
+  `LAND_CHECKED_BASE`, the `main` commit the gate or the last recheck passed
+  on, so `$LAND_CHECKED_BASE..$LAND_BASE` is what arrived since; see
+  `land-recheck` in [Landing](landing.md).
 - `decl-record` names the `record` command that `land record` runs; see
   [Record](record.md).
 - `decl-feed` names the feed that shows landings and hosts their recordings;

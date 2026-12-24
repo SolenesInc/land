@@ -304,6 +304,104 @@ test("main moving after the gate still lands, and land names the commit the gate
   expect(w.landing(head).record).toMatchObject({ base: theirs, head, gate: { ranOn: checked } })
 })
 
+// A lander whose land.toml names a recheck, and a second clone whose commit the gate pushes,
+// so main moves while the gate runs. seen appends what a recheck was given, and its tree's files.
+const recheckWorld = () => {
+  const w = world()
+  const lander = w.clone("lander")
+  const other = w.clone("other")
+  const start = w.main()
+  const theirs = w.commit(other, "other.txt", "theirs\n")
+  w.commit(lander, "land.toml", `gate = 'eval "$TEST_GATE"'\nrecheck = 'eval "$TEST_RECHECK"'\n`)
+  const checked = w.commit(lander, "story.txt", "two\n")
+  const log = join(w.dir, "rechecks")
+  const seen = `echo "$LAND_CHECKED_BASE $LAND_BASE $LAND_HEAD $(git rev-parse HEAD) $(ls | tr '\\n' ' ')" >> "${log}"`
+  const moveMain = `git -C "${other}" push --quiet origin HEAD:main`
+  const moveMainAgain = `git -C "${other}" commit --quiet --allow-empty -m Again && ${moveMain}`
+  const land = (gate: string, recheck: string) => w.start(lander, gate, { TEST_RECHECK: recheck }).result
+  const rechecks = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [])
+  return { ...w, lander, start, theirs, checked, seen, moveMain, moveMainAgain, land, rechecks }
+}
+
+test("recheck runs on the tree that is pushed when main moved during the gate", async () => {
+  const w = recheckWorld()
+
+  const landed = await w.land(w.moveMain, w.seen)
+
+  expect(landed.status).toBe(0)
+  const head = w.main()
+  expect(w.git(w.lander, "rev-parse", "HEAD~2")).toBe(w.theirs)
+  expect(w.rechecks()).toEqual([`${w.start} ${w.theirs} ${head} ${head} land.toml other.txt story.txt`])
+  expect(landed.out).toContain('land: recheck eval "$TEST_RECHECK"   ok in 0s')
+  expect(landed.err).toContain(
+    `land: main moved after the gate ran on ${w.checked.slice(0, 7)}; running recheck instead`,
+  )
+})
+
+test("recheck does not run when main stayed where the gate ran", async () => {
+  const w = recheckWorld()
+
+  const landed = await w.land("true", w.seen)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  expect(w.main()).toBe(w.checked)
+  expect(w.rechecks()).toEqual([])
+})
+
+test("a failing recheck pushes nothing and blames the merged result, and the next land runs it again", async () => {
+  const w = recheckWorld()
+
+  const refused = await w.land(w.moveMain, "exit 3")
+
+  expect(refused.status).toBe(3)
+  expect(refused.err).toContain("failed with status 3; nothing was pushed")
+  expect(refused.err).toContain("this is the merged result, not your change alone")
+  expect(w.main()).toBe(w.theirs)
+  expect(w.landingRefs()).toEqual([])
+
+  // The branch now sits on the new main, so nothing moves during these gates.
+  const again = await w.land("test -f other.txt", "exit 3")
+
+  expect(again.status).toBe(3)
+  expect(w.main()).toBe(w.theirs)
+
+  const landed = await w.land("true", w.seen)
+
+  expect(landed).toMatchObject({ status: 0, err: "" })
+  const head = w.main()
+  expect(head).toBe(w.git(w.lander, "rev-parse", "HEAD"))
+  expect(w.rechecks().map((line) => line.split(" ").slice(0, 3))).toEqual([[w.start, w.theirs, head]])
+
+  // A recheck that passed is not owed again.
+  w.commit(w.lander, "story.txt", "three\n")
+  expect(await w.land("true", "exit 3")).toMatchObject({ status: 0, err: "" })
+})
+
+test("main moving during recheck runs it again for the new tree, from the main it last passed on", async () => {
+  const w = recheckWorld()
+  const once = join(w.dir, "moved-once")
+
+  const landed = await w.land(w.moveMain, `${w.seen}; test -e "${once}" || { : > "${once}"; ${w.moveMainAgain}; }`)
+
+  expect(landed.status).toBe(0)
+  const [first, second, ...more] = w.rechecks().map((line) => line.split(" "))
+  const again = w.git(w.lander, "rev-parse", "HEAD~2")
+  expect(first!.slice(0, 2)).toEqual([w.start, w.theirs])
+  expect(second!.slice(0, 4)).toEqual([w.theirs, again, w.main(), w.main()])
+  expect(more).toEqual([])
+})
+
+test("a main that moves during every recheck ends the landing after five, with nothing pushed", async () => {
+  const w = recheckWorld()
+
+  const stopped = await w.land(w.moveMain, `${w.seen}; ${w.moveMainAgain}`)
+
+  expect(stopped.status).toBe(1)
+  expect(stopped.err).toContain("main moved 5 times while landing; run land again")
+  expect(w.rechecks()).toHaveLength(5)
+  expect(w.landingRefs()).toEqual([])
+})
+
 test("two lands from two worktrees of one clone both land", async () => {
   const w = world()
   const lander = w.clone("lander")

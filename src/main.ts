@@ -76,6 +76,8 @@ waits in the outbox, $XDG_STATE_HOME/land/outbox, and every later land sends it.
 land.toml, at the repository root:
   gate = "bun run check"          a shell command; land pushes only when it exits 0
   main = "main"                   the branch to land on; "main" when absent
+  recheck = "<command>"           a shell command run before the push when main moved after the gate, on the
+                                  rebased commits; a failure pushes nothing
   resolve = "<command>"           a shell command run on rebase conflicts; exit 0 stages the fix and continues
   feed = "<url>"                  the feed that shows landings and hosts their recordings
   record = "<command>"            a shell command that writes recordings into $LAND_MEDIA (.land/media/);

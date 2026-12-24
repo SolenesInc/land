@@ -41,6 +41,13 @@ clones do not fetch landing refs; inspect one with
   worktrees of one clone can land side by side. When `main` moves while the
   gate runs, `land` rebases and pushes without rerunning the gate, naming the
   commit the gate ran on.
+- **Recheck of the merged result:** when `land.toml` names a `recheck`
+  command and `main` moved after the gate passed, `land` runs it on the rebased
+  commits before the push, and refuses to push when it fails. If `main` moves
+  again meanwhile, it runs again on the new tree, and after a failure the next
+  `land` runs it again. After 5 lost races `land`
+  stops and pushes nothing, so keep the command much shorter than the time
+  between landings.
 - **Unchanged-diff failure guard:** when the gate exits non-zero, `land`
   records the failure against the diff's patch-id (surviving rebases onto a
   moved `main`) and refuses to re-run the gate on the same unchanged diff until
@@ -112,6 +119,7 @@ Then commit land.toml and AGENTS.md, and land the commit with land.
    ```toml
    gate = "scripts/land-gate.sh"             # shell command; receives LAND_BASE and LAND_HEAD
    main = "main"                             # target branch (defaults to "main")
+   recheck = "scripts/land-recheck.sh"       # optional check of the rebased commits when main moved after the gate; receives LAND_BASE, LAND_HEAD, and LAND_CHECKED_BASE
    resolve = "scripts/land-resolve.sh"       # optional rebase-conflict resolver; receives LAND_BASE
    record = "scripts/land-record.sh"         # optional capture command for `land record`; receives LAND_MEDIA
    feed = "https://land-feed.caketroll.cloud" # optional feed URL for landings, media, and review events

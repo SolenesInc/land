@@ -245,6 +245,16 @@ running the gate again, and prints
 `land: main moved after the gate ran on <commit>`. Your checks still count;
 name that commit in your report.
 
+When `land.toml` names a `recheck` command, `land` runs it on the rebased
+commits before that push, and again if `main` moves while it runs. If it
+fails, `land` pushes nothing and exits with its status. The merged result
+failed: your change, the commits that arrived, or the two together. `land`
+prints the `git log` command that lists what arrived. Your branch already sits
+on the new `main`, so fix the result there and run `land` again. It runs the
+recheck again until it passes. When the new
+`main` fails the same command without your commits, report that instead of
+working around it.
+
 The first `land` or `land init` in a clone installs a `pre-push` hook that
 refuses a plain `git push` to `main` (and a `prepare-commit-msg` hook for attn
 trailers), unless the clone manages its own hooks via `core.hooksPath`. Use

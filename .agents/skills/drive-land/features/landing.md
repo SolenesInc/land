@@ -72,6 +72,11 @@ was.
 - `land-rebase-in-progress` refuses while a rebase is in progress.
 - `land-main-moved` rebases and pushes without running the gate again when
   `main` moved while the gate ran, and names the commit the gate ran on.
+- `land-recheck` runs the `recheck` command of `land.toml` on the rebased
+  commits before that push, and again when `main` moves while it runs. A
+  failure pushes nothing, says the merged result failed, and exits with the
+  command's status, and the next `land` in the worktree runs it again
+  (`refs/worktree/land-recheck` holds the `main` it started from). After 5 lost races `land` stops with `main moved 5 times`.
 - `land-stale-base` refuses, before it rebases, a branch whose files are fewer
   away from one of the 100 first-parent commits before its merge-base with
   `main` than from that merge-base, as a `git reset --soft` onto a moved `origin/main` builds it.
@@ -184,6 +189,23 @@ Preconditions:
   `land: main moved after the gate ran on <commit>; pushing without running it again`,
   and exits 0. The second view shows the lander's commit on top of
   `Their file`.
+- **A recheck when main moved.** In a fresh run, `k`, run
+  `drive.ts k clone other`, then
+  `drive.ts k do other 'echo more > other.txt && git add other.txt && git commit -qm "Their file"'`,
+  then
+  `drive.ts k do lander 'echo "recheck = \"sh recheck.sh\"" >> land.toml && echo "ls; echo \$LAND_CHECKED_BASE..\$LAND_BASE; test ! -f other.txt" > recheck.sh && echo "git -C ../other push --quiet origin HEAD:main" > gate.sh && git add . && git commit -qm "A recheck that their file breaks"'`,
+  then `drive.ts k do lander land`. The gate passes and pushes `Their file`.
+  The recheck lists `other.txt` beside the lander's files and fails. `land`
+  prints `land: main moved after the gate ran on <commit>; running recheck instead`,
+  then `land: recheck sh recheck.sh   failed with status 1; nothing was pushed`
+  and what arrived, and exits 1. The second view shows `Their file` on top.
+  Run `drive.ts k do lander land` again: nothing moves this time, and the
+  recheck still runs, fails and exits 1.
+  Then run
+  `drive.ts k do other 'git commit -q --allow-empty -m "Moved again"'` and
+  `drive.ts k do lander 'echo "ls" > recheck.sh && git commit -qam "A recheck that passes" && land'`:
+  it prints `land: recheck sh recheck.sh   ok in 0s`, exits 0, and the second
+  view shows the lander's commits on top of `Moved again`.
 - **A squash onto a moved main.** Run
   `drive.ts r do lander 'echo mine > mine.txt && git add mine.txt && git commit -qm "Mine" && echo "mine, reviewed" > mine.txt && git commit -qam "Review fix"'`,
   then
@@ -247,7 +269,8 @@ parent <base> (2 files apart), so it undoes:`, then `Moved main`, then the
   status", "an untracked file that the gate depends on stops the landing", "a
   commit by another author is refused", "a conflict stops the landing and leaves
   the branch as it was", "a fixup commit lands folded into the commit it fixes",
-  "a fixup commit lands folded after main moved between the fixup and land", "a
+  "a fixup commit lands folded after main moved between the fixup and land", the
+  five tests whose names hold "recheck", "a
   fixup of the first of two commits lands as two commits, with the fix in the
   first", "a commit that main already holds drops out of the landing, and the
   rest lands", "main moving after the gate still lands, and land names the

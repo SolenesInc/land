@@ -486,25 +486,30 @@ const duration = (ms: number) => {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
+// Run a command that land.toml names at the repository root. The exit is what a shell would
+// report, and interrupted says a signal ended the command, so its status judges nothing.
+const runDeclared = (command: string, root: string, env: Record<string, string>) =>
+  Effect.promise(async () => {
+    const started = Date.now()
+    const child = Bun.spawn(["sh", "-c", command], {
+      cwd: root,
+      stdio: ["inherit", "inherit", "inherit"],
+      env: { ...process.env, ...env },
+    })
+    await child.exited
+    const { exitCode: status, signalCode: signal } = child
+    const exit = status ?? 128 + (typeof signal === "string" ? constants.signals[signal] : (signal ?? 0))
+    return { exit, interrupted: status === null || signalExitCodes.has(status), ms: Date.now() - started }
+  })
+
 const runGate = (gate: string, root: string, base: string, head: string, commonDir: string, patchId: string) =>
   Effect.gen(function* () {
-    const started = Date.now()
-    const { status, signal } = yield* Effect.promise(async () => {
-      const child = Bun.spawn(["sh", "-c", gate], {
-        cwd: root,
-        stdio: ["inherit", "inherit", "inherit"],
-        env: { ...process.env, LAND_BASE: base, LAND_HEAD: head },
-      })
-      await child.exited
-      return { status: child.exitCode, signal: child.signalCode }
-    })
-    if (status === 0) {
-      const ms = Date.now() - started
+    const { exit, interrupted, ms } = yield* runDeclared(gate, root, { LAND_BASE: base, LAND_HEAD: head })
+    if (exit === 0) {
       yield* say(`gate   ${gate}   ok in ${duration(ms)}`)
       return ms / 1000
     }
-    const exit = status ?? 128 + (typeof signal === "string" ? constants.signals[signal] : (signal ?? 0))
-    if (signal === null && status !== null && !signalExitCodes.has(status)) {
+    if (!interrupted) {
       yield* recordGateFailure(commonDir, patchId, {
         command: gate,
         status: exit,
@@ -515,6 +520,44 @@ const runGate = (gate: string, root: string, base: string, head: string, commonD
     }
     return yield* new LandFailed({
       message: `gate   ${gate}   failed with status ${exit}; nothing was pushed`,
+      status: exit,
+    })
+  })
+
+// The main commit the checks last passed on, kept while a recheck has not passed. A failed or
+// killed recheck leaves the branch on the new main, where the next land would see nothing move
+// and skip it. The ref is per worktree, as landRef is.
+const recheckRef = "refs/worktree/land-recheck"
+
+// Check the landing again on a main that moved after the gate passed.
+const runRecheck = (
+  recheck: string,
+  root: string,
+  main: string,
+  env: { readonly base: string; readonly head: string; readonly checkedBase: string },
+) =>
+  Effect.gen(function* () {
+    yield* gitOk("update-ref", recheckRef, env.checkedBase)
+    const { exit, interrupted, ms } = yield* runDeclared(recheck, root, {
+      LAND_BASE: env.base,
+      LAND_HEAD: env.head,
+      LAND_CHECKED_BASE: env.checkedBase,
+    })
+    if (exit === 0) {
+      yield* gitOk("update-ref", "-d", recheckRef)
+      return yield* say(`recheck ${recheck}   ok in ${duration(ms)}`)
+    }
+    if (interrupted) {
+      return yield* new LandFailed({
+        message: `recheck ${recheck}   was stopped with status ${exit}; nothing was pushed, and the next land runs it again`,
+        status: exit,
+      })
+    }
+    const [from, to] = [yield* short(env.checkedBase), yield* short(env.base)]
+    return yield* new LandFailed({
+      message: `recheck ${recheck}   failed with status ${exit}; nothing was pushed
+land: this is the merged result, not your change alone: ${main} moved from ${from} to ${to} since the checks passed.
+See what arrived with git log ${from}..${to}. Your branch is rebased onto it; fix the result there and run land again.`,
       status: exit,
     })
   })
@@ -557,25 +600,15 @@ const runEvidenceCheck = (
   },
 ) =>
   Effect.gen(function* () {
-    const { status, signal } = yield* Effect.promise(async () => {
-      const child = Bun.spawn(["sh", "-c", command], {
-        cwd: root,
-        stdio: ["inherit", "inherit", "inherit"],
-        env: {
-          ...process.env,
-          LAND_BASE: env.base,
-          LAND_HEAD: env.head,
-          LAND_MEDIA: join(root, landDir, "media"),
-          LAND_NOTE: env.notePath,
-          LAND_RECORDINGS: String(env.recordings),
-          LAND_NO_MEDIA: env.noMedia,
-        },
-      })
-      await child.exited
-      return { status: child.exitCode, signal: child.signalCode }
+    const { exit } = yield* runDeclared(command, root, {
+      LAND_BASE: env.base,
+      LAND_HEAD: env.head,
+      LAND_MEDIA: join(root, landDir, "media"),
+      LAND_NOTE: env.notePath,
+      LAND_RECORDINGS: String(env.recordings),
+      LAND_NO_MEDIA: env.noMedia,
     })
-    if (status === 0) return
-    const exit = status ?? 128 + (typeof signal === "string" ? constants.signals[signal] : (signal ?? 0))
+    if (exit === 0) return
     return yield* new LandFailed({
       message: `evidence_check   ${command}   failed with status ${exit}; nothing was pushed`,
       status: exit,
@@ -741,15 +774,27 @@ If it is a verified pre-existing flake with an active owner, or fixed by a newer
 
     const url = yield* gitOk("remote", "get-url", "--push", "origin")
     let told = false
+    // The main commit under the last tree that passed the gate or recheck, or the one an
+    // earlier land's recheck started from and never passed.
+    const unpassed = yield* git("rev-parse", "--verify", "--quiet", recheckRef)
+    let passedOn = unpassed.status === 0 ? unpassed.out : checkedBase
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       yield* fetchMain(main)
       yield* rebaseOntoMain(main, root, declaration.resolve)
       const head = yield* gitOk("rev-parse", "HEAD")
       if (!told && declaration.gate !== undefined && head !== checked) {
         told = true
-        yield* warn(`${main} moved after the gate ran on ${yield* short(checked)}; pushing without running it again`)
+        const next = declaration.recheck === undefined ? "pushing without running it again" : "running recheck instead"
+        yield* warn(`${main} moved after the gate ran on ${yield* short(checked)}; ${next}`)
       }
       const base = yield* gitOk("rev-parse", landRef(main))
+      // A main that moves during recheck refuses the push, so the next attempt checks the new
+      // tree. maxAttempts bounds that too: at attn's landing rate a 31 s recheck ran at most 3
+      // times in a row over 2,013 landings, and a 120 s one 5 times (seed s-9zms5a).
+      if (declaration.recheck !== undefined && base !== passedOn) {
+        yield* runRecheck(declaration.recheck, root, main, { base, head, checkedBase: passedOn })
+        passedOn = base
+      }
       const fixesBugs = yield* collectFixesBugs(base, head, options.fixes ?? [])
       const record: LandingRecord = {
         version: 1,
